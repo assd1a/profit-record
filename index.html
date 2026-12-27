@@ -290,6 +290,39 @@
   .bk-row .bk-k{color:var(--muted);font-size:12.5px;flex:0 0 auto;}
   .bk-row .bk-v{font-variant-numeric:tabular-nums;font-weight:600;word-break:break-all;text-align:right;}
 
+  /* 进行中项目汇总表 */
+  .doing-panel{
+    background:var(--card);border:1px solid var(--line);border-radius:13px;
+    padding:11px 12px 2px;margin-bottom:14px;
+  }
+  .doing-panel .dp-head{
+    display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+    margin-bottom:2px;
+  }
+  .doing-panel .dp-head .dp-title{font-size:13px;font-weight:600;}
+  .doing-panel .dp-head .dp-cnt{font-size:11.5px;color:var(--muted);}
+  .dp-scroll{max-height:262px;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+  .dp-table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;}
+  .dp-table th,.dp-table td{
+    padding:8px 4px;font-size:13px;text-align:left;vertical-align:middle;
+  }
+  .dp-table thead th{
+    position:sticky;top:0;z-index:1;background:var(--card);
+    font-size:11.5px;color:var(--muted);font-weight:500;
+    border-bottom:1px solid var(--line);
+  }
+  .dp-table tbody td{border-bottom:1px solid #f1f3f5;}
+  .dp-table tbody tr:last-child td{border-bottom:1px solid #f1f3f5;}
+  .dp-table td.c1{font-weight:500;word-break:break-all;}
+  .dp-table td.c2{color:var(--muted);word-break:break-all;}
+  .dp-table td.c3,.dp-table th.c3{text-align:right;font-variant-numeric:tabular-nums;}
+  .dp-table td.c3{font-weight:600;}
+  .dp-table tfoot td{
+    border-top:1px solid var(--line);padding:9px 4px 11px;
+    font-size:12.5px;color:var(--muted);
+  }
+  .dp-table tfoot td.c3{color:var(--text);font-size:13px;font-weight:600;}
+
 </style>
 </head>
 <body>
@@ -312,6 +345,26 @@
     <div class="stat"><div class="k">平均利润率（已完成）</div><div class="v" id="s-rate">0.00%</div></div>
   </div>
   <div class="tip" id="doingTip" style="display:none;margin:0 0 10px;"></div>
+
+  <div class="doing-panel" id="doingPanel" style="display:none;">
+    <div class="dp-head">
+      <span class="dp-title">进行中项目</span>
+      <span class="dp-cnt" id="dpCount">0 笔</span>
+    </div>
+    <div class="dp-scroll">
+      <table class="dp-table">
+        <colgroup><col style="width:46%;" /><col style="width:28%;" /><col style="width:26%;" /></colgroup>
+        <thead><tr><th>平台</th><th>类型</th><th class="c3">投入</th></tr></thead>
+        <tbody id="doingBody"></tbody>
+        <tfoot>
+          <tr>
+            <td colspan="2" id="doingFootLeft">合计 0 笔</td>
+            <td class="c3" id="doingFootAmount">0.00</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
 
   <div class="restore-bar" id="restoreBar">
     <div class="rb-title">检测到可恢复的备份数据</div>
@@ -738,9 +791,38 @@
     $('typeInner').innerHTML = html;
   }
 
+  function renderDoingTable(){
+    var rows = records.filter(function(r){ return r.status === 'doing'; })
+      .sort(function(a, b){
+        var d = String(b.date || '').localeCompare(String(a.date || ''));
+        if(d !== 0) return d;
+        return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+      });
+    var panel = $('doingPanel');
+    if(!panel) return;
+    if(!rows.length){ panel.style.display = 'none'; return; }
+    var sum = 0, html = '';
+    rows.forEach(function(r){
+      var invest = num(r.buyCost);
+      sum += invest;
+      var type = (r.type && String(r.type).trim()) ? String(r.type).trim() : '未分类';
+      html += '<tr>'
+        + '<td class="c1">' + esc((r.name && String(r.name).trim()) ? String(r.name).trim() : '未命名') + '</td>'
+        + '<td class="c2">' + esc(type) + '</td>'
+        + '<td class="c3">' + money(invest) + '</td>'
+        + '</tr>';
+    });
+    $('doingBody').innerHTML = html;
+    $('dpCount').textContent = rows.length + ' 笔';
+    $('doingFootLeft').textContent = '合计 ' + rows.length + ' 笔';
+    $('doingFootAmount').textContent = money(sum);
+    panel.style.display = 'block';
+  }
+
   function renderAll(){
     var list = filtered();
     renderStats(list);
+    renderDoingTable();
     renderStatusChips();
     renderChips();
     renderList(list);
