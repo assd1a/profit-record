@@ -343,6 +343,7 @@
     <div class="stat"><div class="k">已完成净收入</div><div class="v" id="s-net">0.00</div></div>
     <div class="stat"><div class="k">总净利润（已完成）</div><div class="v" id="s-profit">0.00</div></div>
     <div class="stat"><div class="k">平均利润率（已完成）</div><div class="v" id="s-rate">0.00%</div></div>
+    <div class="stat"><div class="k">科技费（已完成）</div><div class="v" id="s-techfee">0.00</div></div>
   </div>
   <div class="tip" id="doingTip" style="display:none;margin:0 0 10px;"></div>
 
@@ -429,8 +430,9 @@
   </details>
 
   <p class="tip">
-    计算公式：净收入 = 卖出价 ×(1 − 卖出手续费率/100)；总投入 = 买入成本；
-    净利润 = 净收入 − 总投入；成本利润率 = 净利润 ÷ 总投入 × 100%。
+    计算公式：卖出费用 = 卖出价 × 卖出手续费率/100；净收入 = 卖出价 ×(1 − 卖出手续费率/100) − 科技费；
+    总投入 = 买入成本（科技费不计入总投入）；净利润 = 净收入 − 总投入；成本利润率 = 净利润 ÷ 总投入 × 100%。
+    科技费在净收入中直接扣减，未填按 0 处理。
     「进行中」表示尚未确定盈亏，只记买入成本、不参与顶部利润统计；卖出后改成「已完成」即结算。
   </p>
 </div>
@@ -587,11 +589,12 @@
     var sellPrice = num(r.sellPrice);
     var sellRate = num(r.sellFeeRate);
     var sellFee = sellPrice * sellRate / 100;
-    var netIncome = sellPrice - sellFee;
+    var techFee = num(r.techFee);
+    var netIncome = sellPrice - sellFee - techFee;
     var totalInvest = buyCost;
     var profit = netIncome - totalInvest;
     var profitRate = totalInvest > 0 ? profit / totalInvest * 100 : 0;
-    return {sellFee:sellFee, netIncome:netIncome, totalInvest:totalInvest, profit:profit, profitRate:profitRate};
+    return {sellFee:sellFee, techFee:techFee, netIncome:netIncome, totalInvest:totalInvest, profit:profit, profitRate:profitRate};
   }
 
   /* ---------- 存储 ---------- */
@@ -664,11 +667,11 @@
 
   /* ---------- 渲染 ---------- */
   function renderStats(list){
-    var invest = 0, net = 0, profit = 0, doingCount = 0, doingInvest = 0;
+    var invest = 0, net = 0, profit = 0, techSum = 0, doingCount = 0, doingInvest = 0;
     list.forEach(function(r){
       var c = calc(r);
       if(r.status === 'doing'){ doingCount += 1; doingInvest += c.totalInvest; return; }
-      invest += c.totalInvest; net += c.netIncome; profit += c.profit;
+      invest += c.totalInvest; net += c.netIncome; profit += c.profit; techSum += c.techFee;
     });
     var rate = invest > 0 ? profit / invest * 100 : 0;
 
@@ -684,6 +687,9 @@
     }
     $('s-invest').textContent = money(invest);
     $('s-net').textContent = money(net);
+
+    var st = $('s-techfee');
+    if(st) st.textContent = money(techSum);
 
     var sp = $('s-profit');
     sp.textContent = money(profit);
@@ -750,6 +756,7 @@
         + metric('卖出费率', num(r.sellFeeRate).toFixed(2) + '%')
         + metric('卖出费用', hasSell ? money(c.sellFee) : (doing ? '待定' : money(0)))
         + metric('净收入', hasSell ? money(c.netIncome) : (doing ? '待定' : money(0)))
+        + (c.techFee > 0 ? metric('科技费', '-' + money(c.techFee), 'neg') : '')
         + metric('总投入', money(c.totalInvest))
         + metric('净利润', tbd ? '待定' : money(c.profit), tbd ? 'pending' : signCls(c.profit))
         + '</div>'
@@ -841,17 +848,20 @@
     var c = calc({
       buyCost: $('f-buyCost').value,
       sellPrice: $('f-sellPrice').value,
+      techFee: $('f-techFee').value,
       sellFeeRate: $('f-sellFee').value
     });
+    var techLine = c.techFee > 0 ? '科技费 <b class="neg">-' + money(c.techFee) + '</b><br>' : '';
     if(formStatus === 'doing'){
       var hasSell = num($('f-sellPrice').value) > 0;
       $('previewBox').innerHTML = hasSell
-        ? '进行中 · 已填卖出价，预估净利润 <b class="' + signCls(c.profit) + '">' + money(c.profit) + '</b>　预估利润率 <b class="' + signCls(c.profitRate) + '">' + pct(c.profitRate) + '</b><br>确认卖出后把状态改为「已完成」即正式结算。'
+        ? '进行中 · 已填卖出价，预估净利润 <b class="' + signCls(c.profit) + '">' + money(c.profit) + '</b>　预估利润率 <b class="' + signCls(c.profitRate) + '">' + pct(c.profitRate) + '</b><br>' + techLine + '确认卖出后把状态改为「已完成」即正式结算。'
         : '进行中 · 买入成本 <b>' + money(c.totalInvest) + '</b><br>尚未卖出，盈亏待定，暂不计入统计。';
       return;
     }
     $('previewBox').innerHTML =
         '净收入 <b>' + money(c.netIncome) + '</b><br>'
+      + techLine
       + '总投入 <b>' + money(c.totalInvest) + '</b><br>'
       + '净利润 <b class="' + signCls(c.profit) + '">' + money(c.profit) + '</b>　成本利润率 <b class="' + signCls(c.profitRate) + '">' + pct(c.profitRate) + '</b>';
   }
