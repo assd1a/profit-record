@@ -410,7 +410,8 @@
         <button type="button" class="tool-btn" id="btnExportJson">导出 JSON 备份</button>
         <button type="button" class="tool-btn" id="btnImportJson">导入 JSON 恢复</button>
       </div>
-      <input type="file" id="fileImport" accept=".json,application/json" hidden />
+      <p class="tip">可从「文件」App 的「下载」或「iCloud 云盘」中选择此前导出的 JSON 备份（文件名形如 项目利润记录_备份_20261228_0430.json）。</p>
+      <input type="file" id="fileImport" accept=".json,application/json,text/plain,application/octet-stream,*/*" hidden />
       <p class="tip">CSV 含全部计算列与合计行；JSON 备份可用于换手机或换浏览器后恢复数据。</p>
     </div>
   </details>
@@ -424,6 +425,7 @@
       <div class="tool-btns" style="margin-top:12px;">
         <button type="button" class="tool-btn" id="btnCopyBackup">复制备份文本</button>
         <button type="button" class="tool-btn primary" id="btnDownloadBackup">下载 JSON 备份</button>
+        <button type="button" class="tool-btn" id="btnImportJsonBk">导入 JSON 恢复</button>
       </div>
       <p class="tip">每次保存会自动写入两份轮换备份和一份会话镜像；若本地主数据丢失或损坏，页面顶部会出现一键恢复提示。</p>
     </div>
@@ -1291,6 +1293,13 @@
     toast('已生成 JSON 备份');
   }
 
+  function pickImportFile(){
+    var fi = $('fileImport');
+    if(!fi) return;
+    try { fi.value = ''; } catch(e){}
+    fi.click();
+  }
+
   function importJsonFile(file){
     var reader = new FileReader();
     reader.onload = function(){
@@ -1393,7 +1402,8 @@
 
   $('btnExportCsv').addEventListener('click', function(){ exportCsv(); markExported(); });
   $('btnExportJson').addEventListener('click', function(){ exportJson(); markExported(); });
-  $('btnImportJson').addEventListener('click', function(){ $('fileImport').click(); });
+  $('btnImportJson').addEventListener('click', pickImportFile);
+  $('btnImportJsonBk').addEventListener('click', pickImportFile);
   $('fileImport').addEventListener('change', function(){
     var f = this.files && this.files[0];
     if(f) importJsonFile(f);
