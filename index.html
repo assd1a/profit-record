@@ -256,6 +256,40 @@
     .stats{grid-template-columns:repeat(4,minmax(0,1fr));}
     .stat.wide{grid-column:span 2;}
   }
+  /* 自动备份与数据自愈 */
+  .restore-bar{
+    display:none;background:#fffbeb;border:1px solid #f5d08a;border-radius:13px;
+    padding:12px 13px;margin-bottom:12px;
+  }
+  .restore-bar.show{display:block;}
+  .restore-bar .rb-title{font-size:13.5px;font-weight:600;color:#a16207;margin-bottom:4px;}
+  .restore-bar .rb-text{font-size:12.5px;color:#8a6100;line-height:1.65;word-break:break-all;}
+  .restore-bar .rb-actions{display:flex;gap:9px;margin-top:11px;}
+  .restore-bar button{
+    flex:1;min-height:44px;border-radius:11px;border:1px solid #f0d9a8;background:#fff;
+    color:#8a6100;font-size:14px;
+  }
+  .restore-bar button.primary{background:#f59e0b;border-color:#f59e0b;color:#fff;font-weight:600;}
+  .bk-notice{
+    display:none;background:#eef4ff;border:1px solid #d6e2fb;border-radius:13px;
+    padding:12px 13px;margin-bottom:12px;
+  }
+  .bk-notice.show{display:block;}
+  .bk-notice .bn-text{font-size:12.5px;color:#3b4a6b;line-height:1.7;}
+  .bk-notice .bn-actions{display:flex;gap:9px;margin-top:11px;}
+  .bk-notice button{
+    flex:1;min-height:44px;border-radius:11px;border:1px solid var(--line);
+    background:#fff;color:#374151;font-size:14px;
+  }
+  .bk-notice button.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;}
+  .bk-row{
+    display:flex;justify-content:space-between;align-items:center;gap:10px;
+    padding:10px 0;border-bottom:1px solid #f1f3f5;font-size:13px;
+  }
+  .bk-row:last-of-type{border-bottom:0;}
+  .bk-row .bk-k{color:var(--muted);font-size:12.5px;flex:0 0 auto;}
+  .bk-row .bk-v{font-variant-numeric:tabular-nums;font-weight:600;word-break:break-all;text-align:right;}
+
 </style>
 </head>
 <body>
@@ -278,6 +312,23 @@
     <div class="stat"><div class="k">平均利润率（已完成）</div><div class="v" id="s-rate">0.00%</div></div>
   </div>
   <div class="tip" id="doingTip" style="display:none;margin:0 0 10px;"></div>
+
+  <div class="restore-bar" id="restoreBar">
+    <div class="rb-title">检测到可恢复的备份数据</div>
+    <div class="rb-text" id="restoreText"></div>
+    <div class="rb-actions">
+      <button type="button" id="rbIgnore">不用了</button>
+      <button type="button" class="primary" id="rbRestore">立即恢复</button>
+    </div>
+  </div>
+
+  <div class="bk-notice" id="bkNotice">
+    <div class="bn-text" id="bkNoticeText"></div>
+    <div class="bn-actions">
+      <button type="button" id="bkNoticeLater">关闭提醒</button>
+      <button type="button" class="primary" id="bkNoticeGo">去备份</button>
+    </div>
+  </div>
 
   <div class="filters">
     <div class="search-row">
@@ -307,6 +358,20 @@
       </div>
       <input type="file" id="fileImport" accept=".json,application/json" hidden />
       <p class="tip">CSV 含全部计算列与合计行；JSON 备份可用于换手机或换浏览器后恢复数据。</p>
+    </div>
+  </details>
+
+  <details class="panel" id="bkPanel">
+    <summary>备份</summary>
+    <div class="inner">
+      <div class="bk-row"><span class="bk-k">当前记录条数</span><span class="bk-v" id="bkCount">0 条</span></div>
+      <div class="bk-row"><span class="bk-k">上次备份时间</span><span class="bk-v" id="bkLast">尚未备份</span></div>
+      <div class="bk-row"><span class="bk-k">持久化存储</span><span class="bk-v" id="bkPersist">未知</span></div>
+      <div class="tool-btns" style="margin-top:12px;">
+        <button type="button" class="tool-btn" id="btnCopyBackup">复制备份文本</button>
+        <button type="button" class="tool-btn primary" id="btnDownloadBackup">下载 JSON 备份</button>
+      </div>
+      <p class="tip">每次保存会自动写入两份轮换备份和一份会话镜像；若本地主数据丢失或损坏，页面顶部会出现一键恢复提示。</p>
     </div>
   </details>
 
@@ -403,6 +468,11 @@
 
   var LS_KEY = 'ppr_records_v1';
   var LS_TYPE = 'ppr_types_v1';
+  var LS_BAK_A = 'ppr_records_bakA_v1';
+  var LS_BAK_B = 'ppr_records_bakB_v1';
+  var LS_META = 'ppr_backup_meta_v1';
+  var SS_MIRROR = 'ppr_records_mirror_v1';
+  var meta = {};
 
   var records = [];
   var typeHistory = [];
@@ -481,8 +551,21 @@
     } catch(e){ typeHistory = []; }
   }
   function persist(){
-    try { localStorage.setItem(LS_KEY, JSON.stringify(records)); }
+    var json;
+    try { json = JSON.stringify(records); }
+    catch(e){ toast('保存失败：数据无法序列化'); return; }
+    try { localStorage.setItem(LS_KEY, json); }
     catch(e){ toast('保存失败：本地存储不可用'); }
+    var bak = JSON.stringify({ savedAt: Date.now(), savedAtText: nowStr(), count: records.length, records: records });
+    try {
+      var oldA = localStorage.getItem(LS_BAK_A);
+      if(oldA) localStorage.setItem(LS_BAK_B, oldA);
+      localStorage.setItem(LS_BAK_A, bak);
+    } catch(e){}
+    try { sessionStorage.setItem(SS_MIRROR, bak); } catch(e){}
+    meta.lastAutoBackup = Date.now();
+    saveMeta();
+    refreshBackupInfo();
   }
   function persistTypes(){
     try { localStorage.setItem(LS_TYPE, JSON.stringify(typeHistory)); } catch(e){}
@@ -800,6 +883,208 @@
     persist();
     closeSheet();
     renderAll();
+    bumpSaveCount();
+  }
+
+  /* ---------- 自动备份与数据自愈 ---------- */
+  var pendingRestore = null;
+
+  function nowStr(){
+    var d = new Date();
+    function q(n){ return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + q(d.getMonth() + 1) + '-' + q(d.getDate()) + ' ' + q(d.getHours()) + ':' + q(d.getMinutes());
+  }
+  function fmtTime(ts){
+    var d = new Date(ts);
+    function q(n){ return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + q(d.getMonth() + 1) + '-' + q(d.getDate()) + ' ' + q(d.getHours()) + ':' + q(d.getMinutes());
+  }
+  function loadMeta(){
+    try {
+      var m = JSON.parse(localStorage.getItem(LS_META) || '{}');
+      return (m && typeof m === 'object') ? m : {};
+    } catch(e){ return {}; }
+  }
+  function saveMeta(){
+    try { localStorage.setItem(LS_META, JSON.stringify(meta)); } catch(e){}
+  }
+  function parseRecordsJson(str){
+    if(!str) return null;
+    try {
+      var o = JSON.parse(str);
+      var arr = Array.isArray(o) ? o : (o && Array.isArray(o.records) ? o.records : null);
+      return arr || null;
+    } catch(e){ return null; }
+  }
+  function mainKeyState(){
+    var raw;
+    try { raw = localStorage.getItem(LS_KEY); }
+    catch(e){ return { code:'missing', reason:'本地存储不可用' }; }
+    if(raw === null || raw === '') return { code:'missing', reason:'本地主数据不存在' };
+    var arr = parseRecordsJson(raw);
+    if(!arr) return { code:'broken', reason:'本地主数据已损坏' };
+    if(arr.length === 0) return { code:'empty', reason:'本地主数据为空' };
+    return { code:'ok', reason:'' };
+  }
+  function pickBackup(){
+    var cands = [];
+    try { cands.push({ source:'本地备份 A', val: localStorage.getItem(LS_BAK_A) }); } catch(e){}
+    try { cands.push({ source:'本标签页会话镜像', val: sessionStorage.getItem(SS_MIRROR) }); } catch(e){}
+    try { cands.push({ source:'本地备份 B', val: localStorage.getItem(LS_BAK_B) }); } catch(e){}
+    for(var i = 0; i < cands.length; i++){
+      var arr = parseRecordsJson(cands[i].val);
+      if(arr && arr.length) return { source: cands[i].source, records: arr };
+    }
+    return null;
+  }
+  function showRestoreBar(reason, bak){
+    pendingRestore = bak;
+    $('restoreText').textContent = reason + '，已找到' + bak.source + '（' + bak.records.length + ' 条记录）。恢复后将用备份内容覆盖本地主数据。';
+    $('restoreBar').classList.add('show');
+  }
+  function hideRestoreBar(){
+    pendingRestore = null;
+    $('restoreBar').classList.remove('show');
+  }
+  function tryRestore(){
+    var st = mainKeyState();
+    if(st.code === 'ok') return false;
+    var bak = pickBackup();
+    if(!bak) return false;
+    if(st.code === 'empty' && meta.lastSave) return false;
+    showRestoreBar(st.reason, bak);
+    return true;
+  }
+  function doRestore(){
+    if(!pendingRestore) return;
+    var n = pendingRestore.records.length;
+    records = pendingRestore.records.map(normalize);
+    persist();
+    hideRestoreBar();
+    renderAll();
+    toast('已从备份恢复 ' + n + ' 条记录');
+  }
+  function refreshBackupInfo(){
+    var c = $('bkCount');
+    if(!c) return;
+    c.textContent = records.length + ' 条';
+    var tExport = meta.lastExport || 0;
+    var tAuto = meta.lastAutoBackup || 0;
+    var t = Math.max(tExport, tAuto);
+    var last = $('bkLast');
+    if(last){
+      if(!t) last.textContent = '尚未备份';
+      else if(tExport >= tAuto) last.textContent = fmtTime(tExport) + '（手动导出）';
+      else last.textContent = fmtTime(tAuto) + '（自动备份）';
+    }
+    var pv = $('bkPersist');
+    if(pv){
+      var map = { granted:'已启用', denied:'未启用', unsupported:'浏览器不支持', unknown:'状态未知' };
+      pv.textContent = map[meta.persist] || '未知';
+    }
+    var nt = $('bkNoticeText');
+    if(nt && $('bkNotice').classList.contains('show')){
+      nt.textContent = '距上次导出备份已保存 ' + (meta.saveCount || 0) + ' 次。建议现在导出一份 JSON 存到手机里，避免清理缓存或换浏览器后数据丢失。';
+    }
+  }
+  function markExported(){
+    if(!records.length) return;
+    meta.lastExport = Date.now();
+    meta.saveCount = 0;
+    meta.noticeDismissedAt = 0;
+    saveMeta();
+    hideBkNotice();
+    refreshBackupInfo();
+  }
+  function showBkNotice(){
+    $('bkNotice').classList.add('show');
+    refreshBackupInfo();
+  }
+  function hideBkNotice(){
+    $('bkNotice').classList.remove('show');
+  }
+  function bumpSaveCount(){
+    meta.saveCount = (meta.saveCount || 0) + 1;
+    meta.lastSave = Date.now();
+    saveMeta();
+    var base = meta.noticeDismissedAt || 0;
+    if(meta.saveCount - base >= 10) showBkNotice();
+    else refreshBackupInfo();
+  }
+  function backupPayload(){
+    return JSON.stringify({ app:'项目利润记录', version:1, exportedAt: new Date().toISOString(), count: records.length, records: records }, null, 2);
+  }
+  function copyBackupText(){
+    if(!records.length){ toast('当前没有可备份的记录'); return; }
+    var text = backupPayload();
+    var done = function(){
+      markExported();
+      toast('备份文本已复制，可粘贴到备忘录或收藏');
+    };
+    try {
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(done).catch(function(){ legacyCopy(text, done); });
+        return;
+      }
+    } catch(e){}
+    legacyCopy(text, done);
+  }
+  function legacyCopy(text, done){
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', 'readonly');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    document.body.appendChild(ta);
+    var ok = false;
+    try {
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      ok = document.execCommand('copy');
+    } catch(e){ ok = false; }
+    if(ta.parentNode) ta.parentNode.removeChild(ta);
+    if(ok) done();
+    else toast('复制失败，请改用下载 JSON 备份');
+  }
+  function downloadBackup(){
+    if(!records.length){ toast('当前没有可备份的记录'); return; }
+    download('项目利润记录_备份_' + stamp() + '.json', backupPayload(), 'application/json;charset=utf-8');
+    markExported();
+    toast('已下载 JSON 备份');
+  }
+  function requestPersist(){
+    try {
+      if(!(navigator.storage && navigator.storage.persist)){
+        meta.persist = 'unsupported';
+        saveMeta();
+        refreshBackupInfo();
+        return;
+      }
+      var apply = function(ok){
+        meta.persist = ok ? 'granted' : 'denied';
+        saveMeta();
+        refreshBackupInfo();
+      };
+      var fallback = function(){
+        meta.persist = 'unknown';
+        saveMeta();
+        refreshBackupInfo();
+      };
+      if(navigator.storage.persisted && navigator.storage.persisted().then){
+        navigator.storage.persisted().then(function(already){
+          if(already){ apply(true); return; }
+          navigator.storage.persist().then(apply).catch(fallback);
+        }).catch(function(){
+          navigator.storage.persist().then(apply).catch(fallback);
+        });
+      } else {
+        navigator.storage.persist().then(apply).catch(fallback);
+      }
+    } catch(e){
+      meta.persist = 'unknown';
+      saveMeta();
+    }
   }
 
   /* ---------- 确认弹层 ---------- */
@@ -1004,8 +1289,8 @@
   $('dlgOk').addEventListener('click', function(){ closeDialog(true); });
   $('mask').addEventListener('click', function(){ closeDialog(false); });
 
-  $('btnExportCsv').addEventListener('click', exportCsv);
-  $('btnExportJson').addEventListener('click', exportJson);
+  $('btnExportCsv').addEventListener('click', function(){ exportCsv(); markExported(); });
+  $('btnExportJson').addEventListener('click', function(){ exportJson(); markExported(); });
   $('btnImportJson').addEventListener('click', function(){ $('fileImport').click(); });
   $('fileImport').addEventListener('change', function(){
     var f = this.files && this.files[0];
@@ -1013,15 +1298,41 @@
     this.value = '';
   });
 
+  $('rbRestore').addEventListener('click', doRestore);
+  $('rbIgnore').addEventListener('click', function(){
+    hideRestoreBar();
+    toast('已忽略本次恢复提示');
+  });
+  $('btnCopyBackup').addEventListener('click', copyBackupText);
+  $('btnDownloadBackup').addEventListener('click', downloadBackup);
+  $('bkNoticeLater').addEventListener('click', function(){
+    meta.noticeDismissedAt = meta.saveCount || 0;
+    saveMeta();
+    hideBkNotice();
+    toast('已关闭提醒，再累计保存 10 次后会再次提示');
+  });
+  $('bkNoticeGo').addEventListener('click', function(){
+    hideBkNotice();
+    var pn = $('bkPanel');
+    if(pn){
+      pn.open = true;
+      if(pn.scrollIntoView) pn.scrollIntoView({ behavior:'smooth', block:'start' });
+    }
+  });
+
   document.addEventListener('keydown', function(e){
     if(e.key === 'Escape' && $('sheet').classList.contains('open')) closeSheet();
   });
 
   /* ---------- 初始化 ---------- */
+  meta = loadMeta();
   load();
   $('f-date').value = todayStr();
   syncSeg();
   renderAll();
+  tryRestore();
+  refreshBackupInfo();
+  requestPersist();
 })();
 </script>
 </body>
